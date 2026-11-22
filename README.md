@@ -303,6 +303,12 @@ interpolates the weights for each calendar build year. It keeps build years
 through the year of use and rescales their weights to sum to one. This uses
 the timing data already in the matrix CSVs.
 
+If one snapshot marks the fleet as empty (`zero_fleet`), TRAILS uses the
+other snapshot's build years through the year of use. When the interpolated
+matrix already has demand and none of those build years is early enough,
+TRAILS dates construction to the year of use. Missing fleet data keep the
+usual timing from the nearest inventory.
+
 Adaptive routing requires explicit regular ``adaptive_methods``. These screening
 methods are independent of the regular or EDGES methods later passed to
 ``lcia()``.

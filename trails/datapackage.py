@@ -371,7 +371,7 @@ def _parse_construction_timing(value: object) -> str:
     if value is None or pd.isna(value):
         return ""
     role = str(value).strip()
-    if role not in {"", "dated", "pass_through"}:
+    if role not in {"", "dated", "pass_through", "zero_fleet"}:
         raise ValueError(f"Unknown construction_timing: {role!r}")
     return role
 
@@ -379,8 +379,8 @@ def _parse_construction_timing(value: object) -> str:
 def _undistributed_construction(role: str) -> TemporalExchange | None:
     if role == "dated":
         raise ValueError("A dated construction exchange needs a time distribution.")
-    if role == "pass_through":
-        # An undelayed market-to-market edge still carries the date onward.
+    if role in {"pass_through", "zero_fleet"}:
+        # Keep the role even when the row has no temporal distribution.
         return TemporalExchange(1, 0.0, None, 0, 0, construction_timing=role)
     return None
 

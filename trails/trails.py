@@ -3267,7 +3267,10 @@ class Trails:
                 exchange = self.temporal_technosphere_exchanges.get(
                     (str(template_year), act_idx, prod_idx)
                 )
-                if exchange is not None and exchange.has_build_year_weights:
+                if exchange is not None and (
+                    exchange.has_build_year_weights
+                    or exchange.construction_timing == "zero_fleet"
+                ):
                     return (int(year), act_idx, prod_idx), template_year
         return (template_year, act_idx, prod_idx), template_year
 
@@ -3318,19 +3321,29 @@ class Trails:
         later: TemporalExchange,
     ) -> TemporalExchange | None:
         """Blend empirical construction weights by calendar build year."""
+        earlier_dated = earlier.has_build_year_weights
+        later_dated = later.has_build_year_weights
+        earlier_zero = earlier.construction_timing == "zero_fleet"
+        later_zero = later.construction_timing == "zero_fleet"
+        if not (earlier_dated or earlier_zero) or not (later_dated or later_zero):
+            return None
+        if not (earlier_dated or later_dated):
+            return None
         if (
-            not earlier.has_build_year_weights
-            or not later.has_build_year_weights
-            or earlier.amount_source != later.amount_source
+            earlier_dated
+            and later_dated
+            and earlier.amount_source != later.amount_source
         ):
             return None
 
         later_share = (year - earlier_year) / (later_year - earlier_year)
         weights_by_year: dict[int, float] = defaultdict(float)
-        for snapshot, exchange, share in (
-            (earlier_year, earlier, 1 - later_share),
-            (later_year, later, later_share),
+        for snapshot, exchange, share, has_weights in (
+            (earlier_year, earlier, 1 - later_share, earlier_dated),
+            (later_year, later, later_share, later_dated),
         ):
+            if not has_weights:
+                continue
             # Reuse normalized profiles when several exchanges share a fleet.
             for offset, weight in self._get_td_offsets(tex=exchange, debug=False):
                 build_year = snapshot + offset
@@ -3339,11 +3352,15 @@ class Trails:
 
         total = sum(weights_by_year.values())
         if total <= 0:
-            return None
+            if not (earlier_zero or later_zero):
+                return None
+            # A matrix exchange can already have demand before the first known build.
+            # Assign its construction to the year of use in that gap.
+            weights_by_year[year] = total = 1.0
         build_years = sorted(weights_by_year)
         offsets = [build_year - year for build_year in build_years]
         return replace(
-            earlier,
+            earlier if earlier_dated else later,
             offsets=offsets,
             weights=[weights_by_year[build_year] / total for build_year in build_years],
             offset_min=offsets[0],

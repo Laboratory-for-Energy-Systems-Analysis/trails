@@ -9,7 +9,7 @@ from trails import Trails
 from trails.datapackage import BASE_COLS_B
 
 
-def make_construction_package(tmp_path, snapshots, *, timing="dated"):
+def make_construction_package(tmp_path, snapshots, *, timing="dated", zero_fleet=()):
     """Build a route with a shared market, an untimed link and genuine lifecycle events."""
     activities = (
         "operating plant",
@@ -49,7 +49,12 @@ def make_construction_package(tmp_path, snapshots, *, timing="dated"):
             writer = csv.writer(f, delimiter=";")
             writer.writerow(cols)
             writer.writerows(common_rows)
-            writer.writerow((0, 2, amount, 1, 6, str(offsets), str(weights), timing))
+            if offsets is not None:
+                writer.writerow(
+                    (0, 2, amount, 1, 6, str(offsets), str(weights), timing)
+                )
+            elif year in zero_fleet:
+                writer.writerow((0, 2, amount, 1, "", "", "", "zero_fleet"))
         with (dest / "A_matrix_index.csv").open("w", newline="") as f:
             writer = csv.writer(f, delimiter=";")
             writer.writerow(("name", "reference product", "unit", "location", "index"))
@@ -181,3 +186,44 @@ def test_ordinary_empirical_timing_keeps_its_relative_offsets(tmp_path):
         for _, dst, data in model.graph.edges(data=True)
         if dst[-1] == 2
     } == pytest.approx({2015: 2.5})
+
+
+@pytest.mark.parametrize(
+    ("snapshots", "zero_year", "year", "expected"),
+    [
+        (
+            {2030: (0, None, None), 2050: (4, [-15, -5], [0.25, 0.75])},
+            2030,
+            2040,
+            {2035: 2.0},
+        ),
+        ({2030: (0, None, None), 2050: (4, [-5], [1])}, 2030, 2035, {2035: 1.0}),
+        ({2030: (4, [-15], [1]), 2050: (0, None, None)}, 2050, 2045, {2015: 1.0}),
+    ],
+)
+def test_route_between_empty_and_active_fleet(
+    tmp_path, snapshots, zero_year, year, expected
+):
+    model = make_construction_package(tmp_path, snapshots, zero_fleet=[zero_year])
+    model.temporal_routing(
+        start_year=year, start_act_idx=0, max_depth=3, show_progress=False
+    )
+    assert {
+        dst[0]: data["amount"]
+        for _, dst, data in model.graph.edges(data=True)
+        if dst[-1] == 4
+    } == pytest.approx(expected)
+
+
+def test_missing_fleet_keeps_existing_timing(tmp_path):
+    model = make_construction_package(
+        tmp_path, {2030: (0, None, None), 2050: (4, [-15], [1])}
+    )
+    model.temporal_routing(
+        start_year=2035, start_act_idx=0, max_depth=1, show_progress=False
+    )
+    assert {
+        dst[0]: data["amount"]
+        for _, dst, data in model.graph.edges(data=True)
+        if dst[-1] == 2
+    } == pytest.approx({2035: 1})
