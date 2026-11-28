@@ -19,6 +19,22 @@ Key components include:
 * **Biosphere indices**: metadata for flows (name, compartment, unit)
 * **Temporal exchanges** (optional): distribution metadata for delayed flows
 
+Construction timing
+~~~~~~~~~~~~~~~~~~~
+
+Data packages can add a ``construction_timing`` column to ``A_matrix.csv``.
+Use ``dated`` with explicit empirical offsets and weights to assign a build
+year to a construction exchange. Use ``pass_through`` on a supplier link to
+carry that build year forward, and ``zero_fleet`` to mark a snapshot with an
+explicitly empty fleet.
+
+Annual interpolation blends construction weights by calendar build year.
+TRAILS retains build years through the year of use and normalizes the
+remaining weights. When one snapshot has an explicitly empty fleet, TRAILS
+uses the available build years from the other snapshot. If the interpolated
+matrix has construction demand before the first available build year, TRAILS
+assigns that construction to the year of use.
+
 Loading TRAILS
 --------------
 
@@ -279,7 +295,7 @@ and target scenario indices are available afterward in
 ``trails.import_diagnostics``.
 
 Example inventory: ``examples/lci-pass_cars.xlsx``
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 This file demonstrates the ``bw2io`` Excel format that TRAILS expects:
 
@@ -325,7 +341,7 @@ Exchange table columns (from the header row):
 * ``comment``: optional notes.
 
 TRAILS-specific temporal fields
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The temporal columns correspond directly to ``TemporalExchange``:
 
@@ -437,6 +453,7 @@ Troubleshooting and diagnostics
 * Set ``debug=True`` to enable detailed logging and retain additional
   diagnostics on the Trails instance.
 * Advanced performance tuning:
+
   - For FaIR perturbation parallelism, use
     ``run_fair_delta_rf(..., per_species_workers=<int>)``.
   - For TD biosphere accumulation buffering, set

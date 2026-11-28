@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 1.2.0 - 2026-11-28
+
+### Changed
+
+- Require Python 3.12 or newer for pip and Conda installations.
+
+### Added
+
+- Route construction to calendar build years using the optional
+  `construction_timing` column in `A_matrix.csv`. Annual interpolation blends
+  construction weights by build year and handles snapshots with an explicitly
+  empty fleet.
+
+### Fixed
+
+- Preserve the dates and amounts of empirical biosphere pulses whose offsets
+  extend beyond the default inventory and score time axes.
+- Use signed supplier reference production in temporal routing so that waste
+  treatment with a negative reference exchange has positive activity and
+  substitution credits retain their sign.
+
 ## 1.1.1 - 2026-09-13
 
 ### Changed

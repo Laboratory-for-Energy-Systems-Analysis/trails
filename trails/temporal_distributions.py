@@ -17,13 +17,14 @@ class TemporalExchange:
     """Metadata for a single temporally-distributed exchange.
 
 
-    - :param distribution: Integer code for the distribution shape.
     - 1: discrete (all mass at loc)
     - 2: lognormal
     - 3: normal
     - 4: uniform
     - 5: triangular
     - 6: discrete empirical (explicit offsets + weights)
+
+    :param distribution: Integer code for the distribution shape.
     :param loc: Location parameter (mean, median, or mode depending on distribution).
     :param scale: Scale parameter (stddev for normal, sigma for lognormal).
     :param offset_min: Minimum integer offset (inclusive).

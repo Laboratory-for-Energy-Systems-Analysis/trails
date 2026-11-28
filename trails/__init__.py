@@ -17,7 +17,7 @@ __all__ = (
     "search_activity",
 )
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 
 from .trails import Trails
 from .lca import lca, lci
