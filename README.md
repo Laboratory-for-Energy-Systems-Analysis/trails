@@ -711,6 +711,8 @@ linear-system solver alone.
 
 ## Installation
 
+TRAILS requires Python 3.12 or later.
+
 ```bash
 pip install trails-lca
 ```

@@ -56,7 +56,7 @@ When opening a PR, include:
 - Screenshots or plots for any changes affecting outputs or visualizations.
 
 ## Configuration & Environment Notes
-Python versions supported are `>=3.10` and `<3.12` (see `pyproject.toml`).
+See `requires-python` in `pyproject.toml` for supported Python versions.
 Project dependencies are defined in `requirements.txt`, loaded dynamically at build time.
 Runtime dependencies include Brightway (`bw2calc`, `bw_processing`), `sparse`, `xarray`,
 `plotly`, and `datapackage`. `scikit-umfpack` is optional (`.[umfpack]`) and enables

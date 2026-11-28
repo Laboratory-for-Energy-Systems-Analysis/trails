@@ -7,6 +7,8 @@ LCA, and plot impact scores over time.
 Install
 -------
 
+TRAILS requires Python 3.12 or later.
+
 .. code-block:: bash
 
     pip install trails-lca
