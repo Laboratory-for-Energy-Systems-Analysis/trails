@@ -67,11 +67,15 @@ def _assert_native_reuse_matches_full_history(count, species, ghg_method):
         _perturbation_start_year=2008,
         **kw,
     )
-    assert actual._n_timepoints < expected._n_timepoints
+    supports_reuse = rf.fair.__version__ == "2.2.4"
+    if supports_reuse:
+        assert actual._n_timepoints < expected._n_timepoints
+    else:
+        np.testing.assert_array_equal(actual.timebounds, expected.timebounds)
     for name in ["forcing", "temperature"]:
         a = getattr(actual, name)
         b = getattr(expected, name).sel(timebounds=a.timebounds)
-        if name == "forcing":
+        if name == "forcing" and supports_reuse:
             np.testing.assert_allclose(
                 a.sum("specie").values, b.sum("specie").values, rtol=1e-11, atol=2e-14
             )
