@@ -294,6 +294,74 @@ The method modifies the ``Trails`` instance and returns ``None``. Import counts
 and target scenario indices are available afterward in
 ``trails.import_diagnostics``.
 
+Timed carculator vehicles
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Select one vehicle configuration and first operating year in carculator.
+Export a timed Brightway Excel workbook. An ordinary static workbook lacks
+the schedule needed for this assessment. The vehicle importer keeps the
+transport service, assembly and supporting activities separate from existing
+package providers, even when their names match.
+
+Use a fresh TRAILS instance with one verified Premise trajectory. Check the
+source ecoinvent release and system model against the vehicle export before
+running. If the package descriptor omits these fields, supply ``provenance``
+from the verified build record. The example uses the source version and
+system model from that record. A conflicting declaration blocks import.
+Supply the actual source inventory years in ``years``. The grid can
+extend beyond them to retain event dates. Review any such dates and choose
+a wider package or explicitly accept the nearest background with
+``nearest=True``.
+
+.. code-block:: python
+
+    from trails import Trails
+    from trails.vehicle import (
+        import_vehicle, inventory_coverage, read_vehicle, review_vehicle, vehicle_grid
+    )
+
+    path = "vehicle.xlsx"
+    cohort = read_vehicle(path)
+    options = dict(
+        amount=1, electricity="premise", methods=[method],
+        provenance={"source_version": release, "system_model": system_model},
+    )
+    with Trails(package, ei_version=release, **vehicle_grid(cohort, years)) as engine:
+        review = review_vehicle(engine, path, **options)
+        if review["blockers"]:
+            raise ValueError(review["blockers"], review["issues"])
+        run = import_vehicle(engine, path, token=review["token"], **options)
+        engine.temporal_routing(
+            start_year=run["year"], start_act_idx=run["provider_index"],
+            amount=run["amount"], adaptive_methods=[method],
+            adaptive_use_cache=False, attribute_to_roots=False,
+        )
+        inventory = engine.lci(attribute_to_roots=False)
+        scores = engine.lcia(methods=[method])
+        coverage = inventory_coverage(engine, inventory.sum("activity"), [method])
+
+The amount uses the exported service unit. For a whole vehicle, request
+``cohort["service"]``. Choose ``premise`` for the package's low-voltage
+electricity market, ``annual`` for carculator's yearly generation shares, or
+``fixed`` for the original lifetime-average mix. Both carculator options use
+the dated suppliers in the package. A missing annual series cannot be
+reconstructed from an average. Inspect ``run["delivered"]`` for the
+electricity delivered to the vehicle foreground in each demand year, in
+kWh before grid losses. This includes electricity for fuel preparation
+and compression.
+
+Inspect ``issues`` for unresolved providers. Each entry lists the supporting
+activities that need the supplier and the event years involved. Check the
+provider name, product, unit, geography and code where available. Indistinguishable
+candidates require a corrected package. Pass approved choices as a
+``replacements`` mapping from issue keys to candidate indices. Repeat review
+when changing any choice. The ``foregroundDigest`` identifies the original
+exchanges and their timing before the electricity choice is applied. The review
+checks direct vehicle emissions. After the calculation, inspect
+``inventory_coverage`` for uncharacterized flows in the full inventory,
+including upstream emissions. Impact years can differ from vehicle event
+years.
+
 Example inventory: ``examples/lci-pass_cars.xlsx``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

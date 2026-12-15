@@ -2760,6 +2760,14 @@ class Trails:
         max_depth_int = None if max_depth is None else int(max_depth)
         min_amount_float = float(min_amount)
         adaptive_min_depth_int = int(adaptive_min_depth)
+        # The structural vehicle link has no timing of its own. Pruning it
+        # would collapse manufacture and replacements to the first use year.
+        cohort = getattr(self, "_vehicle_report", None)
+        structural_child = (
+            cohort["assembly_index"]
+            if cohort and cohort["provider_index"] == start_activity
+            else None
+        )
         adaptive_ei_version_effective = (
             str(adaptive_ei_version)
             if adaptive_ei_version is not None
@@ -2945,7 +2953,11 @@ class Trails:
                     )
                     continue
 
-                if adaptive_enabled and child_depth >= adaptive_min_depth_int:
+                if (
+                    adaptive_enabled
+                    and child_depth >= adaptive_min_depth_int
+                    and child_act != structural_child
+                ):
                     potential = _score_potential(
                         year=child_year,
                         act_idx=child_act,

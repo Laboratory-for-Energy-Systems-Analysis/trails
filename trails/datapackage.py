@@ -1407,6 +1407,9 @@ def _load_activity_indices(package: Any) -> Dict[str, Dict[int, dict]]:
                 "location": row.get("location"),
             }
 
+            if row.get("code"):
+                mapping[idx]["code"] = str(row["code"])
+
         activity_indices[scenario_label] = mapping
 
     return activity_indices

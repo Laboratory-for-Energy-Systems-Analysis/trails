@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
+from zipfile import is_zipfile
 import logging
 import json
 from typing import TYPE_CHECKING
@@ -17,6 +18,67 @@ if TYPE_CHECKING:
     from .trails import Trails
 
 logger = logging.getLogger(__name__)
+
+
+def _relative_years(data: list[dict]) -> list[dict]:
+    """Capture integer offsets before bw2io converts calendar years to seconds."""
+    for dataset in data:
+        for exchange in dataset.get("exchanges", []):
+            mode = exchange.get("temporal_distribution")
+            if mode in (None, ""):
+                continue
+            if mode != "relative":
+                # Native TRAILS codes are already in the correct representation.
+                if mode not in range(7):
+                    raise ValueError(f"Unsupported temporal distribution {mode!r}.")
+                continue
+            try:
+                dates = [float(d) for d in str(exchange["date"]).split(",")]
+                weights = [float(w) for w in str(exchange["value"]).split(",")]
+                if (
+                    exchange.get("resolution") != "Y"
+                    or len(dates) != len(weights)
+                    or not all(d.is_integer() for d in dates)
+                    or not all(w >= 0 for w in weights)
+                    or not np.isclose(sum(weights), 1, rtol=1e-8, atol=1e-12)
+                ):
+                    raise ValueError
+            except (TypeError, ValueError, KeyError) as exc:
+                raise ValueError(
+                    f"{exchange.get('name')}: use relative whole years (Y) and "
+                    "nonnegative shares summing to one."
+                ) from exc
+            offsets = [int(d) for d in dates]
+            exchange.update(
+                temporal_distribution=6,
+                temporal_min=min(offsets),
+                temporal_max=max(offsets),
+                temporal_offsets=json.dumps(offsets),
+                temporal_weights=json.dumps(weights),
+                temporal_amount_source="port",
+            )
+    return data
+
+
+def _read_excel(path: Path) -> list[dict]:
+    from bw2io.importers.excel import ExcelImporter
+
+    importer = ExcelImporter(str(path))
+    # Preserve year-specific amount columns and native TRAILS timing codes.
+    if getattr(importer, "strategies", None):
+        strategies = [
+            (
+                _relative_years
+                if getattr(s, "__name__", "") == "csv_restore_temporal_distributions"
+                else s
+            )
+            for s in importer.strategies
+            if getattr(s, "__name__", "") != "csv_drop_unknown"
+        ]
+        importer.apply_strategies(strategies=strategies)
+    else:
+        importer.apply_strategies()
+    return _relative_years(importer.data)
 
 
 def import_excel_inventory(
@@ -47,8 +109,6 @@ def import_excel_inventory(
     if trails.A is None or trails.B is None:
         raise RuntimeError("A/B matrices are not initialized.")
 
-    from bw2io.importers.excel import ExcelImporter
-
     paths: list[Path]
     if isinstance(path, (str, Path)):
         paths = [Path(path)]
@@ -66,19 +126,16 @@ def import_excel_inventory(
 
     datasets: list[dict] = []
     for p in paths:
-        importer = ExcelImporter(str(p))
-        # Keep year-specific columns (e.g., 2010, 2020) by skipping csv_drop_unknown.
-        strategies = getattr(importer, "strategies", None)
-        if strategies:
-            strategies = [
-                s
-                for s in strategies
-                if getattr(s, "__name__", "") != "csv_drop_unknown"
-            ]
-            importer.apply_strategies(strategies=strategies)
-        else:
-            importer.apply_strategies()
-        datasets.extend(getattr(importer, "data", []) or [])
+        # Ordinary inventory imports replace matching rows. Vehicle cohorts
+        # must instead be isolated and reviewed before updating the engine.
+        if p.suffix.lower() == ".xlsx" and is_zipfile(p):
+            from .vehicle import _metadata
+
+            if _metadata(p) is not None:
+                raise ValueError(
+                    "Use review_vehicle and import_vehicle for a timed vehicle."
+                )
+        datasets.extend(_read_excel(p))
 
     apply_to_all_template_years = scenario_label is None and year is None
 
@@ -636,7 +693,12 @@ def import_excel_inventory(
         affected_acts.add(int(act_idx))
 
     # Clear existing temporal exchanges for affected activities/targets first.
-    target_t = {int(t) for _, t in targets}
+    # Interpolation writes every annual row, including non-template dates.
+    target_t = (
+        set(range(trails.A.shape[0]))
+        if apply_to_all_template_years
+        else {int(t) for _, t in targets}
+    )
     for label, _t in targets:
         for act in affected_acts:
             for key in list(trails.temporal_technosphere_exchanges.keys()):
@@ -1040,30 +1102,7 @@ def import_excel_inventory(
     trails.A = _append_sparse_entries(trails.A, a_coords, a_data)
     trails.B = _append_sparse_entries(trails.B, b_coords, b_data)
 
-    trails._A_row_cache.clear()
-    if hasattr(trails, "_production_amount_cache"):
-        trails._production_amount_cache.clear()
-    if hasattr(trails, "_production_amount_vector_cache"):
-        trails._production_amount_vector_cache.clear()
-    if hasattr(trails, "_tech_expansion_template_cache"):
-        trails._tech_expansion_template_cache.clear()
-    trails._direct_bio_cache_by_year.clear()
-    trails._tech_td_cache.clear()
-    trails._tech_td_expanded_cache.clear()
-    trails._td_offsets_cache.clear()
-    for cache_name in (
-        "_B_csr_cache",
-        "_B_row_cache",
-        "_B_row_index_map",
-        "_B_cf_actvec_cache",
-        "_bio_score_row_char_cache",
-        "_bio_score_row_char_matrix_cache",
-    ):
-        cache = getattr(trails, cache_name, None)
-        if hasattr(cache, "clear"):
-            cache.clear()
-    if hasattr(trails, "_debug_flow_filters"):
-        delattr(trails, "_debug_flow_filters")
+    _clear_matrix_caches(trails)
 
     logger.info(
         "Imported Excel inventory: prod=%d tech=%d bio=%d new_acts=%d new_flows=%d",
@@ -1107,11 +1146,6 @@ def import_excel_inventory(
         except Exception:
             print("New activities created from import (unable to format table).")
 
-    if hasattr(trails, "_static_activity_score_cache"):
-        trails._static_activity_score_cache.clear()
-    if hasattr(trails, "_static_activity_score_fingerprint"):
-        trails._static_activity_score_fingerprint = None
-
     if cache_import:
         save_cached_interpolation(
             trails.package,
@@ -1146,3 +1180,35 @@ def import_excel_inventory(
         "replaced_B": "rows",
         "scenario_indices": [int(t) for _, t in targets],
     }
+
+
+def _clear_matrix_caches(trails: "Trails") -> None:
+    trails._A_row_cache.clear()
+    if hasattr(trails, "_production_amount_cache"):
+        trails._production_amount_cache.clear()
+    if hasattr(trails, "_production_amount_vector_cache"):
+        trails._production_amount_vector_cache.clear()
+    if hasattr(trails, "_tech_expansion_template_cache"):
+        trails._tech_expansion_template_cache.clear()
+    trails._direct_bio_cache_by_year.clear()
+    trails._tech_td_cache.clear()
+    trails._tech_td_expanded_cache.clear()
+    trails._td_offsets_cache.clear()
+    for cache_name in (
+        "_B_csr_cache",
+        "_B_row_cache",
+        "_B_row_index_map",
+        "_B_cf_actvec_cache",
+        "_bio_score_row_char_cache",
+        "_bio_score_row_char_matrix_cache",
+    ):
+        cache = getattr(trails, cache_name, None)
+        if hasattr(cache, "clear"):
+            cache.clear()
+    if hasattr(trails, "_debug_flow_filters"):
+        delattr(trails, "_debug_flow_filters")
+
+    if hasattr(trails, "_static_activity_score_cache"):
+        trails._static_activity_score_cache.clear()
+    if hasattr(trails, "_static_activity_score_fingerprint"):
+        trails._static_activity_score_fingerprint = None
