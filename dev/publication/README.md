@@ -20,7 +20,7 @@ typical setup for reproducing these materials is:
 ```bash
 conda create -n trails-publication python=3.11
 conda activate trails-publication
-pip install trails
+pip install trails-lca
 ```
 
 The publication workflows also use notebooks, plotting, Excel import, Brightway,
